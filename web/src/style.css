@@ -406,6 +406,21 @@ ul {
   cursor: pointer;
 }
 
+/* 任务进展小徽标（1.5.5） */
+.progress-chip {
+  flex-shrink: 0;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #0f766e;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
 .task-title:hover {
   color: var(--primary);
 }
@@ -1124,6 +1139,88 @@ ul {
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: #fafbfc;
+}
+
+/* ---------- 今日周期任务（任务级周期，1.5.4） ---------- */
+.plan-periodic {
+  border-bottom: 1px solid var(--border);
+  background: #fdfcf6;
+  padding: 8px 12px;
+}
+
+.plan-periodic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8a6d2f;
+  margin-bottom: 6px;
+}
+
+.plan-periodic-count {
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-periodic-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plan-periodic-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.plan-periodic-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.plan-periodic-title.periodic-done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+/* 任务级周期标签（周末/每月/每季度） */
+.repeat-chip {
+  color: #8a6d2f;
+  background: #fdf6e3;
+  border-color: #ecd9a8;
+}
+
+/* 任务对话框：周期行 */
+.repeat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.repeat-select {
+  width: auto;
+  min-width: 96px;
+}
+
+.repeat-num {
+  width: 84px;
+}
+
+.repeat-inline {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .plan-scroll {

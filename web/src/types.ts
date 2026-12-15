@@ -6,6 +6,10 @@ export interface Task {
   id: string;
   title: string;
   note: string;
+  /** 进展记录（1.5.5 新增，自由文本） */
+  progressNote: string;
+  /** 进展最后更新时间 ISO（无进展为 null） */
+  progressUpdatedAt: string | null;
   quadrant: QuadrantKey;
   dueAt: string | null;
   remindAt: string | null;
@@ -28,6 +32,12 @@ export interface Task {
   planEndNotified: boolean;
   /** 循环类型：none/daily/weekly/monthly/quarterly */
   repeat: RepeatType;
+  /** 任务级周期规则（1.5.4）：每周星期几（0=周日） */
+  repeatWeekday: number | null;
+  /** 任务级周期规则：每月几号 / 每季度的日 */
+  repeatDay: number | null;
+  /** 任务级周期规则：每季度的起始月（1-12） */
+  repeatMonth: number | null;
   /** 循环任务按日期的完成记录：{ 'YYYY-MM-DD': { completed?, progress?, notified? } } */
   occurrences: Record<string, Occurrence>;
   /** 番茄工作法记录（最新在后） */

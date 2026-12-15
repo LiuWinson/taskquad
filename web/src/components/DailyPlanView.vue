@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { Task, RepeatType } from '../types';
 import { quadrantOf } from '../types';
-import { matchesRepeat, repeatLabel, pomodoroStats } from '../time';
+import { matchesRepeat, repeatLabel, pomodoroStats, repeatRuleLabel, repeatSpecOf } from '../time';
 import { setDrag, getDrag, clearDrag as clearBus } from '../dragBus';
 import { useBackdropClose } from '../backdrop';
 
@@ -25,6 +25,7 @@ const emit = defineEmits<{
   occComplete: [taskId: string, date: string, done: boolean];
   stopRepeat: [taskId: string];
   pomodoro: [taskId: string];
+  periodicTick: [taskId: string, date: string, done: boolean];
 }>();
 
 const REPEAT_OPTIONS: { value: RepeatType; label: string }[] = [
@@ -112,6 +113,34 @@ function occProgressOf(t: Task): number | null {
     return typeof occ.progress === 'number' ? occ.progress : null;
   }
   return t.planProgress;
+}
+
+// ---------- 今日周期任务（任务级周期，1.5.4） ----------
+/** 今日周期任务列表：带时间块的走时间轴，其余（如"每周四定会议室"）列在这里 */
+const periodicToday = computed<Task[]>(() =>
+  props.tasks
+    .filter((t) => {
+      if (t.completed) return false;
+      if (!t.repeat || t.repeat === 'none') return false;
+      // 有计划时间块的由时间轴渲染，避免重复
+      if (t.planDate && typeof t.planStart === 'number' && typeof t.planEnd === 'number') {
+        return false;
+      }
+      return matchesRepeat(t.planDate, t.repeat, dateStr.value, repeatSpecOf(t));
+    })
+    .sort((a, b) => a.order - b.order),
+);
+
+const periodicDoneCount = computed(
+  () => periodicToday.value.filter((t) => isOccDone(t)).length,
+);
+
+function isOccDone(t: Task): boolean {
+  return !!occurrenceOf(t).completed;
+}
+
+function ruleText(t: Task): string {
+  return repeatRuleLabel(t.repeat, repeatSpecOf(t));
 }
 
 /** 该分钟是否有计划块覆盖（用于冲突检测） */
@@ -637,6 +666,33 @@ function blockRect(t: Task): { top: string; height: string; hidden: boolean } {
 
     <div class="plan-hint">
       工作时间轴 07:00-23:00 · Ctrl+点击计划块可多选，拖动或平移批量调整 · 拖动上下边缘调时长
+    </div>
+
+    <!-- 今日周期任务（任务级周期，如"每周四定会议室"；按天勾选，不占时间块） -->
+    <div v-if="periodicToday.length" class="plan-periodic">
+      <div class="plan-periodic-head">
+        <span>📌 今日周期任务</span>
+        <span class="plan-periodic-count">{{ periodicDoneCount }}/{{ periodicToday.length }}</span>
+      </div>
+      <ul class="plan-periodic-list">
+        <li v-for="t in periodicToday" :key="t.id" class="plan-periodic-item">
+          <label class="checkbox" title="标记今天完成">
+            <input
+              type="checkbox"
+              :checked="isOccDone(t)"
+              @change="emit('periodicTick', t.id, dateStr, !isOccDone(t))"
+            />
+            <span class="checkbox-box"></span>
+          </label>
+          <span
+            class="plan-periodic-title"
+            :class="{ 'periodic-done': isOccDone(t) }"
+            @click="emit('edit', t)"
+            >{{ t.title }}</span
+          >
+          <span class="plan-chip repeat-chip">🔁 {{ ruleText(t) }}</span>
+        </li>
+      </ul>
     </div>
 
     <!-- 多选工具条 -->

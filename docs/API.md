@@ -26,6 +26,8 @@
   "id": "uuid 字符串",
   "title": "任务标题（非空）",
   "note": "备注（可空字符串）",
+  "progressNote": "进展记录（可空字符串，1.5.5 新增）",
+  "progressUpdatedAt": "进展最后更新时间 ISO 或 null（内容变化时刷新）",
   "quadrant": "IU | IN | NU | NN",
   "dueAt": "截止时间 ISO 或 null",
   "remindAt": "提醒时间 ISO 或 null",
@@ -57,6 +59,14 @@
 - **循环任务字段**（1.3.0 新增，旧数据自动补默认值）：
   - `repeat`：`none | daily | weekly | monthly | quarterly`。`planDate` 为基准日（锚点）；命中规则：daily=每天；weekly=同星期几；monthly=同号（目标月不足时取月末，如 31 日 → 2 月 28/29 日）；quarterly=同号且同季（1/4/7/10 月起）。
   - `occurrences`：按日期记录的当天完成状态 `{ "YYYY-MM-DD": { completed?, progress?, notified? } }`。循环任务每天的完成/反馈互不影响；任务本体保持未完成（在四象限中持续循环），要停止循环设置 `repeat: none`。
+- **任务级周期字段**（1.5.4 新增，旧数据补 `null`）：
+  - `repeatWeekday`：0..6（0=周日）。`repeat: weekly` 且**没有计划块**（`planDate` 为空）时必填。
+  - `repeatDay`：1..31。`repeat: monthly / quarterly` 且没有计划块时必填（月末自动截断，如 31 日 → 2 月 28/29 日）。
+  - `repeatMonth`：1..12。`repeat: quarterly` 且没有计划块时必填，表示季度起始月（1/4/7/10）。
+  - 三类规则字段都为空 → 沿用「计划块循环」的基准日逻辑（向后兼容）。
+  - 命中判断：`weekly` 看星期几、`monthly` 看日期、`quarterly` 看「季度起始月同季 + 日期」，与任务创建/编辑时间无关。
+  - 周期任务按天完成（写 `occurrences[date].completed`），本体不会因完成而归档；要停止周期把 `repeat` 设为 `none`（服务端会清空上述三个字段）。
+  - 校验：非法值（如 `repeatWeekday: 9`）返回 `400`；缺少必需规则（如 `repeat: weekly` 且无 `planDate`/`repeatWeekday`）同样 `400`。
 - **番茄工作法字段**（1.4.0 新增，旧数据补空数组）：
   - `pomodoros`：番茄记录数组，最新在后。每条：`{ id, startAt ISO, endAt ISO|null, plannedMin 5..180, status: running|completed|interrupted, reason: string|null }`。
   - 同一时刻**全局只允许一个 running 番茄**（409 响应提示先完成或打断）。

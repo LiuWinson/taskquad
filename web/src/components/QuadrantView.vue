@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
 import { QUADRANTS, type QuadrantKey, type Task } from '../types';
-import { formatDisplayTime, isOverdue } from '../time';
+import {
+  formatDisplayTime,
+  isOverdue,
+  repeatRuleLabel,
+  repeatSpecOf,
+  repeatLabel,
+} from '../time';
 import { setDrag, getDrag, clearDrag as clearBus } from '../dragBus';
 
 const props = defineProps<{
   tasks: Task[];
   loading: boolean;
+  /** 当前"今天"（周期任务按天记录完成状态） */
+  todayKey: string;
 }>();
 
 const emit = defineEmits<{
@@ -15,6 +23,22 @@ const emit = defineEmits<{
   add: [quadrant: QuadrantKey];
   move: [taskId: string, targetQuadrant: QuadrantKey, order: number, clearPlan: boolean];
 }>();
+
+/** 周期任务显示"今天"是否完成；普通任务看本体 */
+function doneToday(t: Task): boolean {
+  if (t.repeat && t.repeat !== 'none') {
+    const occ = (t.occurrences || {})[props.todayKey] || {};
+    return !!occ.completed;
+  }
+  return t.completed;
+}
+
+/** 周期规则标签 */
+function ruleLabel(t: Task): string {
+  if (!t.repeat || t.repeat === 'none') return '';
+  if (repeatSpecOf(t)) return repeatRuleLabel(t.repeat, repeatSpecOf(t));
+  return repeatLabel(t.repeat);
+}
 
 /** 按服务端 order 排序（旧数据已由服务端归一化补齐） */
 function tasksOf(key: QuadrantKey): Task[] {
@@ -186,16 +210,28 @@ function rowIndicator(q: QuadrantKey, t: Task): 'before' | 'after' | null {
             <label class="checkbox" title="标记完成">
               <input
                 type="checkbox"
-                :checked="t.completed"
+                :checked="doneToday(t)"
                 @change="emit('toggle', t)"
               />
               <span class="checkbox-box"></span>
             </label>
             <span class="task-title" @click="emit('edit', t)">{{ t.title }}</span>
             <span
+              v-if="t.progressNote"
+              class="progress-chip"
+              :title="`进展：${t.progressNote}`"
+              >📝 {{ t.progressNote }}</span
+            >
+            <span
+              v-if="t.repeat && t.repeat !== 'none' && !t.planDate"
+              class="plan-chip repeat-chip"
+              :title="`周期任务：${ruleLabel(t)}（按天完成，不会归档）`"
+              >🔁 {{ ruleLabel(t) }}</span
+            >
+            <span
               v-if="t.planDate"
               class="plan-chip"
-              :title="`已安排计划：${t.planDate}${t.repeat && t.repeat !== 'none' ? '（循环）' : ''}`"
+              :title="`已安排计划：${t.planDate}${ruleLabel(t) ? '（' + ruleLabel(t) + '）' : ''}`"
               >{{ t.repeat && t.repeat !== 'none' ? '🔁' : '📅' }}</span
             >
             <span

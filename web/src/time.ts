@@ -116,13 +116,50 @@ export function lastDayOfMonth(y: number, m: number): number {
   return new Date(y, m + 1, 0).getDate();
 }
 
-/** 循环规则匹配：anchorDate 为基准日，dateStr 是否命中
- *  （monthly/quarterly 的日按目标月最后一天截断） */
-export function matchesRepeat(anchorDate: string | null, repeat: string, dateStr: string): boolean {
-  if (repeat === 'none' || !anchorDate) return false;
-  const a = new Date(anchorDate + 'T00:00:00');
+/** 任务级周期规则（1.5.4）：weekly 用 weekday，monthly 用 day，quarterly 用 month+day */
+export interface RepeatSpec {
+  weekday?: number | null;
+  day?: number | null;
+  month?: number | null;
+}
+
+/** 循环规则匹配：anchorDate 为基准日（计划块循环），dateStr 是否命中
+ *  （monthly/quarterly 的日按目标月最后一天截断）；传 spec 时按显式规则匹配 */
+export function matchesRepeat(
+  anchorDate: string | null,
+  repeat: string,
+  dateStr: string,
+  spec?: RepeatSpec,
+): boolean {
+  if (repeat === 'none') return false;
   const d = new Date(dateStr + 'T00:00:00');
-  if (!isValid(a) || !isValid(d)) return false;
+  if (!isValid(d)) return false;
+
+  if (spec) {
+    const day =
+      typeof spec.day === 'number' ? Math.min(spec.day, lastDayOfMonth(d.getFullYear(), d.getMonth())) : null;
+    switch (repeat) {
+      case 'daily':
+        return true;
+      case 'weekly':
+        return typeof spec.weekday === 'number' && d.getDay() === spec.weekday;
+      case 'monthly':
+        return day != null && d.getDate() === day;
+      case 'quarterly':
+        return (
+          typeof spec.month === 'number' &&
+          d.getMonth() % 3 === (spec.month - 1) % 3 &&
+          day != null &&
+          d.getDate() === day
+        );
+      default:
+        return false;
+    }
+  }
+
+  if (!anchorDate) return false;
+  const a = new Date(anchorDate + 'T00:00:00');
+  if (!isValid(a)) return false;
   if (d.getTime() < a.getTime()) return false;
   const day = Math.min(a.getDate(), lastDayOfMonth(d.getFullYear(), d.getMonth()));
   switch (repeat) {
@@ -136,6 +173,51 @@ export function matchesRepeat(anchorDate: string | null, repeat: string, dateStr
       return d.getMonth() % 3 === a.getMonth() % 3 && d.getDate() === day;
     default:
       return false;
+  }
+}
+
+/** 星期中文（0=周日） */
+export const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+/** 把任务对象转成周期匹配用的 spec（无显式规则时返回 undefined，走基准日逻辑） */
+export function repeatSpecOf(task: {
+  repeatWeekday?: number | null;
+  repeatDay?: number | null;
+  repeatMonth?: number | null;
+}): RepeatSpec | undefined {
+  if (
+    task.repeatWeekday == null &&
+    task.repeatDay == null &&
+    task.repeatMonth == null
+  ) {
+    return undefined;
+  }
+  return {
+    weekday: task.repeatWeekday ?? null,
+    day: task.repeatDay ?? null,
+    month: task.repeatMonth ?? null,
+  };
+}
+
+/** 周期规则的中文标签，如「每周四」「每月 15 日」「每季度 1 月 5 日」「每天」 */
+export function repeatRuleLabel(
+  repeat: string,
+  spec?: RepeatSpec,
+): string {
+  if (!repeat || repeat === 'none') return '';
+  switch (repeat) {
+    case 'daily':
+      return '每天';
+    case 'weekly':
+      return typeof spec?.weekday === 'number' ? `每${WEEKDAY_LABELS[spec.weekday]}` : '每周';
+    case 'monthly':
+      return typeof spec?.day === 'number' ? `每月 ${spec.day} 日` : '每月';
+    case 'quarterly':
+      return typeof spec?.day === 'number'
+        ? `每季度 ${spec.month ?? ''} 月 ${spec.day} 日`.replace('  ', ' ')
+        : '每季度';
+    default:
+      return '';
   }
 }
 

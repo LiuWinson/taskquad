@@ -2,11 +2,21 @@
 import { computed } from 'vue';
 import type { Task } from '../types';
 import { quadrantOf } from '../types';
-import { formatDisplayTime, formatPlanRange, isOverdue, isToday, repeatLabel } from '../time';
+import {
+  formatDisplayTime,
+  formatPlanRange,
+  isOverdue,
+  isToday,
+  repeatLabel,
+  repeatRuleLabel,
+  repeatSpecOf,
+} from '../time';
 
 const props = defineProps<{
   tasks: Task[];
   loading: boolean;
+  /** 当前"今天"（用于周期任务的按天完成状态） */
+  todayKey: string;
 }>();
 
 const emit = defineEmits<{
@@ -14,6 +24,23 @@ const emit = defineEmits<{
   edit: [task: Task];
   add: [];
 }>();
+
+/** 周期任务显示"今天"是否已完成；普通任务看本体 */
+function doneToday(t: Task): boolean {
+  if (t.repeat && t.repeat !== 'none') {
+    const occ = (t.occurrences || {})[props.todayKey] || {};
+    return !!occ.completed;
+  }
+  return t.completed;
+}
+
+/** 周期规则标签：显式规则优先，其次计划块基准日 */
+function ruleLabel(t: Task): string {
+  if (!t.repeat || t.repeat === 'none') return '';
+  const explicit = repeatRuleLabel(t.repeat, repeatSpecOf(t));
+  if (repeatSpecOf(t)) return explicit;
+  return repeatLabel(t.repeat);
+}
 
 interface Group {
   label: string;
@@ -72,12 +99,18 @@ const isEmpty = computed(() => groups.value.every((g) => g.items.length === 0));
             <label class="checkbox" title="标记完成">
               <input
                 type="checkbox"
-                :checked="t.completed"
+                :checked="doneToday(t)"
                 @change="emit('toggle', t)"
               />
               <span class="checkbox-box"></span>
             </label>
             <span class="task-title" @click="emit('edit', t)">{{ t.title }}</span>
+            <span
+              v-if="t.progressNote"
+              class="progress-chip"
+              :title="`进展：${t.progressNote}`"
+              >📝 {{ t.progressNote }}</span
+            >
             <div class="task-meta">
               <span
                 class="qtag"
@@ -90,12 +123,18 @@ const isEmpty = computed(() => groups.value.every((g) => g.items.length === 0));
                 {{ quadrantOf(t.quadrant).label }}
               </span>
               <span
+                v-if="t.repeat && t.repeat !== 'none' && !t.planDate"
+                class="plan-chip repeat-chip"
+                :title="`周期任务：${ruleLabel(t)}（按天完成，不会归档）`"
+                >🔁 {{ ruleLabel(t) }}</span
+              >
+              <span
                 v-if="t.planDate"
                 class="plan-chip"
-                :title="`已安排计划：${formatPlanRange(t)}${repeatLabel(t.repeat) ? ' · 循环：' + repeatLabel(t.repeat) : ''}`"
+                :title="`已安排计划：${formatPlanRange(t)}${ruleLabel(t) ? ' · 循环：' + ruleLabel(t) : ''}`"
                 >{{ t.repeat && t.repeat !== 'none' ? '🔁' : '📅' }} {{ formatPlanRange(t) }}<template
-                  v-if="repeatLabel(t.repeat)"
-                  > · {{ repeatLabel(t.repeat) }}</template
+                  v-if="ruleLabel(t)"
+                  > · {{ ruleLabel(t) }}</template
                 ></span
               >
               <span

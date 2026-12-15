@@ -41,11 +41,42 @@ function planOnDay(task, dateStr) {
   if (task.completed) return null;
   if (typeof task.planStart !== 'number' || typeof task.planEnd !== 'number' || !task.planDate) return null;
   const hit = task.repeat && task.repeat !== 'none'
-    ? matchesRepeatDate(task.planDate, task.repeat, dateStr)
+    ? matchesRepeatDate(task.planDate, task.repeat, dateStr, repeatSpecOf(task))
     : task.planDate === dateStr;
   if (!hit) return null;
   const hm = (m) => `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
   return `${hm(task.planStart)}-${hm(task.planEnd)}`;
+}
+
+// ---------- 任务级周期（1.5.4） ----------
+const WEEKDAY_LABEL = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+function repeatSpecOf(task) {
+  if (task.repeatWeekday == null && task.repeatDay == null && task.repeatMonth == null) {
+    return undefined;
+  }
+  return {
+    weekday: task.repeatWeekday == null ? null : task.repeatWeekday,
+    day: task.repeatDay == null ? null : task.repeatDay,
+    month: task.repeatMonth == null ? null : task.repeatMonth,
+  };
+}
+
+function repeatRuleText(repeat, spec) {
+  if (!repeat || repeat === 'none') return '';
+  if (repeat === 'daily') return '每天';
+  if (repeat === 'weekly') {
+    return spec && Number.isInteger(spec.weekday) ? '每' + WEEKDAY_LABEL[spec.weekday] : '每周';
+  }
+  if (repeat === 'monthly') {
+    return spec && Number.isInteger(spec.day) ? '每月 ' + spec.day + ' 日' : '每月';
+  }
+  if (repeat === 'quarterly') {
+    return spec && Number.isInteger(spec.day)
+      ? '每季度 ' + (spec.month == null ? '' : spec.month + ' 月 ') + spec.day + ' 日'
+      : '每季度';
+  }
+  return '';
 }
 
 function pomodoroCounts(task, fromMs, toMs) {
@@ -152,6 +183,21 @@ function gather(store, type) {
       const dt = Date.parse(t.dueAt);
       if (Number.isFinite(dt) && dt >= planFromMs && dt < planToMs) {
         line = `- ${t.title}（${QUADRANT_LABEL[t.quadrant] || '未分类'}，截止 ${fmtDateTime(t.dueAt)}）`;
+      }
+    }
+    // 任务级周期任务（1.5.4，无时间块，如"每周四定会议室"）
+    if (!line && t.repeat && t.repeat !== 'none') {
+      const hasBlock = t.planDate && typeof t.planStart === 'number' && typeof t.planEnd === 'number';
+      if (!hasBlock) {
+        const spec = repeatSpecOf(t);
+        for (let i = 0; i < dayCount; i++) {
+          const d = new Date(planFrom);
+          d.setDate(d.getDate() + i);
+          if (matchesRepeatDate(t.planDate, t.repeat, fmtDate(d), spec)) {
+            line = `- ${t.title}（${QUADRANT_LABEL[t.quadrant] || '未分类'}，周期：${repeatRuleText(t.repeat, spec)}）`;
+            break;
+          }
+        }
       }
     }
     if (!line) continue;

@@ -146,11 +146,24 @@ function closeDialog() {
 
 async function handleSave(payload: TaskPayload) {
   try {
+    const { repeat, repeatWeekday, repeatDay, repeatMonth, ...base } = payload;
+    const repeatPatch: TaskPatch | null =
+      repeat === undefined
+        ? null
+        : {
+            repeat,
+            repeatWeekday: repeatWeekday ?? null,
+            repeatDay: repeatDay ?? null,
+            repeatMonth: repeatMonth ?? null,
+          };
     if (dialogTask.value) {
-      await updateTask(dialogTask.value.id, payload);
+      await updateTask(dialogTask.value.id, repeatPatch ? { ...base, ...repeatPatch } : base);
       notify('任务已更新');
     } else {
-      await createTask(payload);
+      const created = await createTask(base);
+      if (repeatPatch && repeatPatch.repeat && repeatPatch.repeat !== 'none') {
+        await updateTask(created.task.id, repeatPatch);
+      }
       notify('任务已创建');
     }
     dialogOpen.value = false;
@@ -171,10 +184,17 @@ async function handleDeleteTask(id: string) {
   }
 }
 
-// ---------- 勾选完成 ----------
+// ---------- 勾选完成（周期任务只记「今天完成」，任务不归档） ----------
 async function handleToggle(task: Task) {
   try {
-    await updateTask(task.id, { completed: !task.completed });
+    if (task.repeat && task.repeat !== 'none') {
+      const occ = (task.occurrences || {})[todayKey.value] || {};
+      const next = !occ.completed;
+      await updateTask(task.id, { occurrenceDate: todayKey.value, occurrenceCompleted: next });
+      notify(next ? '今日已完成 ✓（周期任务，明天/下次照常出现）' : '已撤销今日完成');
+    } else {
+      await updateTask(task.id, { completed: !task.completed });
+    }
     await reload();
   } catch (e) {
     notify(e instanceof Error ? e.message : '操作失败');
@@ -268,6 +288,17 @@ async function planOccComplete(taskId: string, date: string, done: boolean) {
   try {
     await updateTask(taskId, { occurrenceDate: date, occurrenceCompleted: done });
     notify(done ? '本次已完成 ✓' : '已撤销本次完成');
+    await reload();
+  } catch (e) {
+    notify(e instanceof Error ? e.message : '操作失败');
+  }
+}
+
+/** 今日周期任务的按天勾选（任务级周期，1.5.4） */
+async function planPeriodicTick(taskId: string, date: string, done: boolean) {
+  try {
+    await updateTask(taskId, { occurrenceDate: date, occurrenceCompleted: done });
+    notify(done ? '今日已完成 ✓' : '已撤销今日完成');
     await reload();
   } catch (e) {
     notify(e instanceof Error ? e.message : '操作失败');
@@ -678,6 +709,7 @@ const settingsOpen = ref(false);
           v-if="tab === 'quadrant'"
           :tasks="tasks"
           :loading="loading"
+          :today-key="todayKey"
           @toggle="handleToggle"
           @edit="openEdit"
           @add="openCreate"
@@ -687,6 +719,7 @@ const settingsOpen = ref(false);
           v-else-if="tab === 'list'"
           :tasks="tasks"
           :loading="loading"
+          :today-key="todayKey"
           @toggle="handleToggle"
           @edit="openEdit"
           @add="openCreate()"
@@ -709,6 +742,7 @@ const settingsOpen = ref(false);
           @occ-complete="planOccComplete"
           @stop-repeat="planStopRepeat"
           @pomodoro="handleStartPomodoro"
+          @periodic-tick="planPeriodicTick"
         />
       </main>
 
@@ -728,6 +762,7 @@ const settingsOpen = ref(false);
           @occ-complete="planOccComplete"
           @stop-repeat="planStopRepeat"
           @pomodoro="handleStartPomodoro"
+          @periodic-tick="planPeriodicTick"
         />
       </aside>
     </div>

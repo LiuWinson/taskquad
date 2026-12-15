@@ -7,7 +7,7 @@ const { QUADRANTS } = require('./store');
 const { getLlmConfig, saveLlmConfig, llmTest, llmChat } = require('./llm');
 const { gather, buildPrompt, DEFAULT_REPORT_SKILL } = require('./reports');
 
-const VERSION = '1.5.3';
+const VERSION = '1.5.5';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -121,6 +121,7 @@ function createRouter(store, options = {}) {
       const task = store.create({
         title,
         note: body.note,
+        progressNote: body.progressNote,
         quadrant,
         dueAt: body.dueAt || null,
         remindAt: body.remindAt || null,

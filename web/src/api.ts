@@ -93,14 +93,21 @@ export interface ArchiveResponse {
 export interface TaskPayload {
   title: string;
   note?: string;
+  progressNote?: string;
   quadrant: QuadrantKey;
   dueAt: string | null;
   remindAt: string | null;
+  /** 任务级周期（1.5.4）：保存时由前端转成 PATCH 应用到服务端 */
+  repeat?: string;
+  repeatWeekday?: number | null;
+  repeatDay?: number | null;
+  repeatMonth?: number | null;
 }
 
 export interface TaskPatch {
   title?: string;
   note?: string;
+  progressNote?: string;
   quadrant?: QuadrantKey;
   dueAt?: string | null;
   remindAt?: string | null;
@@ -111,6 +118,9 @@ export interface TaskPatch {
   planEnd?: number | null;
   planProgress?: number | null;
   repeat?: string;
+  repeatWeekday?: number | null;
+  repeatDay?: number | null;
+  repeatMonth?: number | null;
   occurrenceDate?: string;
   occurrenceCompleted?: boolean;
   occurrenceProgress?: number | null;

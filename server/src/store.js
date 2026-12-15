@@ -32,14 +32,43 @@ function lastDayOfMonth(y, m) {
 }
 
 /**
- * 循环任务规则匹配：anchorDate 为基准日，dateStr 是否命中
+ * 循环任务规则匹配：anchorDate 为基准日（计划块循环使用），dateStr 是否命中
  * （monthly/quarterly 的日按目标月最后一天截断，如每月 31 日 → 2 月 28/29 日）
+ *
+ * 任务级周期（1.5.4）：传入 spec = { weekday, day, month } 时按显式规则匹配，不再依赖基准日：
+ *   weekly    → spec.weekday（0=周日 … 6=周六）
+ *   monthly   → spec.day（1..31，按月末截断）
+ *   quarterly → spec.month（1..12）落在同季 + spec.day
  */
-function matchesRepeatDate(anchorDate, repeat, dateStr) {
-  if (repeat === 'none' || !anchorDate) return false;
-  const a = new Date(anchorDate + 'T00:00:00');
+function matchesRepeatDate(anchorDate, repeat, dateStr, spec) {
+  if (repeat === 'none') return false;
   const d = new Date(dateStr + 'T00:00:00');
-  if (Number.isNaN(a.getTime()) || Number.isNaN(d.getTime())) return false;
+  if (Number.isNaN(d.getTime())) return false;
+
+  if (spec && typeof spec === 'object') {
+    const day = Number.isInteger(spec.day)
+      ? spec.day
+      : null;
+    const clampDay = day == null ? null : Math.min(day, lastDayOfMonth(d.getFullYear(), d.getMonth()));
+    switch (repeat) {
+      case 'daily':
+        return true;
+      case 'weekly':
+        return Number.isInteger(spec.weekday) && d.getDay() === spec.weekday;
+      case 'monthly':
+        return clampDay != null && d.getDate() === clampDay;
+      case 'quarterly':
+        return Number.isInteger(spec.month) &&
+          d.getMonth() % 3 === (spec.month - 1) % 3 &&
+          clampDay != null && d.getDate() === clampDay;
+      default:
+        return false;
+    }
+  }
+
+  if (!anchorDate) return false;
+  const a = new Date(anchorDate + 'T00:00:00');
+  if (Number.isNaN(a.getTime())) return false;
   if (d.getTime() < a.getTime()) return false;
   const day = Math.min(a.getDate(), lastDayOfMonth(d.getFullYear(), d.getMonth()));
   switch (repeat) {
@@ -194,6 +223,10 @@ class TaskStore {
         t.order = Number.isFinite(ts) ? ts : now;
       }
       if (typeof t.note !== 'string') t.note = t.note == null ? '' : String(t.note);
+      // 任务进展（1.5.5 新增）：自由文本 + 更新时间
+      if (typeof t.progressNote !== 'string') t.progressNote = t.progressNote == null ? '' : String(t.progressNote);
+      if (t.progressNote.length > 4000) t.progressNote = t.progressNote.slice(0, 4000);
+      if (typeof t.progressUpdatedAt !== 'string') t.progressUpdatedAt = null;
       if (typeof t.remindedAt !== 'string') t.remindedAt = null;
       if (t.completed && !t.completedAt) t.completedAt = new Date().toISOString();
       // 每日计划字段（1.2.0 新增）：旧数据补默认值
@@ -215,6 +248,19 @@ class TaskStore {
       if (typeof t.planEndNotified !== 'boolean') t.planEndNotified = false;
       // 循环任务字段（1.3.0 新增）：旧数据补默认值
       if (!REPEATS.includes(t.repeat)) t.repeat = 'none';
+      // 任务级周期规则（1.5.4 新增）：每周几 / 每月几日 / 每季度某月某日
+      if (!Number.isInteger(t.repeatWeekday) || t.repeatWeekday < 0 || t.repeatWeekday > 6) {
+        t.repeatWeekday = null;
+      }
+      if (!Number.isInteger(t.repeatDay) || t.repeatDay < 1 || t.repeatDay > 31) t.repeatDay = null;
+      if (!Number.isInteger(t.repeatMonth) || t.repeatMonth < 1 || t.repeatMonth > 12) {
+        t.repeatMonth = null;
+      }
+      if (t.repeat === 'none') {
+        t.repeatWeekday = null;
+        t.repeatDay = null;
+        t.repeatMonth = null;
+      }
       if (typeof t.occurrences !== 'object' || t.occurrences == null || Array.isArray(t.occurrences)) {
         t.occurrences = {};
       }
@@ -288,12 +334,14 @@ class TaskStore {
     });
   }
 
-  create({ title, note, quadrant, dueAt, remindAt }) {
+  create({ title, note, quadrant, dueAt, remindAt, progressNote }) {
     const now = new Date().toISOString();
     const task = {
       id: crypto.randomUUID(),
       title: String(title).trim(),
       note: note ? String(note) : '',
+      progressNote: progressNote ? String(progressNote).slice(0, 4000) : '',
+      progressUpdatedAt: progressNote ? now : null,
       quadrant,
       dueAt: dueAt || null,
       remindAt: remindAt || null,
@@ -309,6 +357,9 @@ class TaskStore {
       planProgress: null,
       planEndNotified: false,
       repeat: 'none',
+      repeatWeekday: null,
+      repeatDay: null,
+      repeatMonth: null,
       occurrences: {},
       pomodoros: [],
     };
@@ -416,8 +467,9 @@ class TaskStore {
   update(id, patch) {
     const task = this.get(id);
     if (!task) return null;
-    const allowed = ['title', 'note', 'quadrant', 'dueAt', 'remindAt', 'completed', 'order',
+    const allowed = ['title', 'note', 'progressNote', 'quadrant', 'dueAt', 'remindAt', 'completed', 'order',
       'planDate', 'planStart', 'planEnd', 'planProgress', 'repeat',
+      'repeatWeekday', 'repeatDay', 'repeatMonth',
       'occurrenceDate', 'occurrenceCompleted', 'occurrenceProgress', 'occurrenceNotified'];
     const oldDate = task.planDate;
     const oldStart = task.planStart;
@@ -467,6 +519,33 @@ class TaskStore {
       propProgress = Math.round(propProgress);
     }
 
+    // 任务级周期规则预校验（1.5.4）：必须在赋值之前完成，避免"被拒绝的请求污染内存状态"
+    const repeatNone = propRepeat === 'none';
+    const normSpec = (key, min, max, name) => {
+      if (repeatNone) return null;
+      const raw = key in patch ? patch[key] : task[key];
+      if (raw == null) return null;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        throw new Error(name);
+      }
+      return n;
+    };
+    const propWeekday = normSpec('repeatWeekday', 0, 6, '周期星期需在 0-6 之间（0=周日）');
+    const propDay = normSpec('repeatDay', 1, 31, '周期日期需在 1-31 之间');
+    const propMonth = normSpec('repeatMonth', 1, 12, '周期月份需在 1-12 之间');
+    if (!repeatNone && propDate == null) {
+      if (propRepeat === 'weekly' && propWeekday == null) {
+        throw new Error('每周周期需要选择星期几');
+      }
+      if ((propRepeat === 'monthly' || propRepeat === 'quarterly') && propDay == null) {
+        throw new Error('每月/每季度周期需要选择日期');
+      }
+      if (propRepeat === 'quarterly' && propMonth == null) {
+        throw new Error('每季度周期需要选择起始月份');
+      }
+    }
+
     for (const key of allowed) {
       if (!(key in patch)) continue;
       const value = patch[key];
@@ -475,6 +554,12 @@ class TaskStore {
         task.title = String(value).trim();
       } else if (key === 'note') {
         task.note = value == null ? '' : String(value);
+      } else if (key === 'progressNote') {
+        const next = value == null ? '' : String(value).slice(0, 4000);
+        if (next !== task.progressNote) {
+          task.progressNote = next;
+          task.progressUpdatedAt = next ? new Date().toISOString() : null;
+        }
       } else if (key === 'quadrant') {
         if (!QUADRANTS.includes(value)) throw new Error('无效的四象限标签');
         task.quadrant = value;
@@ -503,6 +588,12 @@ class TaskStore {
         task.planProgress = propProgress;
       } else if (key === 'repeat') {
         task.repeat = propRepeat;
+      } else if (key === 'repeatWeekday') {
+        task.repeatWeekday = propWeekday;
+      } else if (key === 'repeatDay') {
+        task.repeatDay = propDay;
+      } else if (key === 'repeatMonth') {
+        task.repeatMonth = propMonth;
       } else if (key === 'occurrenceDate') {
         if (occDate != null) {
           if (!task.occurrences || typeof task.occurrences !== 'object') task.occurrences = {};
@@ -525,6 +616,12 @@ class TaskStore {
       task.planEnd = null;
       task.planProgress = null;
       task.planEndNotified = false;
+    }
+    // 取消循环时清空周期规则（校验已在赋值前完成）
+    if (task.repeat === 'none') {
+      task.repeatWeekday = null;
+      task.repeatDay = null;
+      task.repeatMonth = null;
     }
     this._planChanged(task, oldDate, oldStart, oldEnd);
     task.updatedAt = new Date().toISOString();
